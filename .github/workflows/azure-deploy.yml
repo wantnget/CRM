@@ -27,7 +27,7 @@ env:
   ACR_NAME: crmwantngetacr
   IMAGE_NAME: crm-web
   WEBAPP_NAME: crm-web-prod
-  RESOURCE_GROUP: rg-crm-wantnget
+  RESOURCE_GROUP: motor-fodebax
 
 jobs:
   deploy:
