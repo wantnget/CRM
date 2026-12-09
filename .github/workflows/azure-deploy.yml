@@ -1,0 +1,71 @@
+name: Deploy CRM a Azure
+
+# Push a main: construye la imagen Docker, la sube al ACR y actualiza la web
+# app. Las migraciones de Prisma NO corren aquí: la base solo es alcanzable por
+# la red privada de Azure, así que las aplica el contenedor al arrancar
+# (docker/entrypoint.sh).
+on:
+  push:
+    branches: [main]
+  # OJO: "Run workflow" despliega a PRODUCCIÓN la rama que se elija en el
+  # desplegable. Usarlo solo con main.
+  workflow_dispatch:
+
+# id-token: write permite el login a Azure por OIDC (credencial federada de
+# Entra ID): no queda ninguna clave de Azure guardada en GitHub. El token
+# automático de GitHub solo puede leer el repo.
+permissions:
+  contents: read
+  id-token: write
+
+# Un despliegue a la vez; si llegan dos pushes seguidos, el segundo espera.
+concurrency:
+  group: deploy-produccion
+  cancel-in-progress: false
+
+env:
+  ACR_NAME: crmwantngetacr
+  IMAGE_NAME: crm-web
+  WEBAPP_NAME: crm-web-prod
+  RESOURCE_GROUP: rg-crm-wantnget
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: produccion
+    steps:
+      # Acciones de terceros fijadas por SHA de commit, no por etiqueta: una
+      # etiqueta la puede mover quien controle ese repo, y el siguiente
+      # despliegue correría otro código con acceso a Azure. El comentario dice
+      # a qué versión corresponde; Dependabot propone las actualizaciones.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Login al registry
+        run: az acr login --name "$ACR_NAME"
+
+      # NEXT_PUBLIC_APP_URL se incrusta en el bundle del navegador durante el
+      # build, por eso va como --build-arg y no como variable de App Service.
+      # Es una variable del environment "produccion" en GitHub: al pasar al
+      # dominio definitivo se cambia allá, sin tocar este archivo.
+      - name: Construir y subir imagen
+        env:
+          NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
+        run: |
+          test -n "$NEXT_PUBLIC_APP_URL" || { echo "Falta la variable NEXT_PUBLIC_APP_URL"; exit 1; }
+          IMAGEN="$ACR_NAME.azurecr.io/$IMAGE_NAME:${{ github.sha }}"
+          docker build --build-arg NEXT_PUBLIC_APP_URL="$NEXT_PUBLIC_APP_URL" -t "$IMAGEN" .
+          docker push "$IMAGEN"
+
+      - name: Actualizar la web app
+        run: |
+          az webapp config container set \
+            --name "$WEBAPP_NAME" \
+            --resource-group "$RESOURCE_GROUP" \
+            --container-image-name "$ACR_NAME.azurecr.io/$IMAGE_NAME:${{ github.sha }}" \
+            --container-registry-url "https://$ACR_NAME.azurecr.io"

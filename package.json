@@ -10,6 +10,7 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@azure/identity": "^4.14.1",
     "@base-ui/react": "^1.7.0",
     "@better-auth/prisma-adapter": "^1.6.29",
     "@hugeicons/core-free-icons": "^4.2.3",

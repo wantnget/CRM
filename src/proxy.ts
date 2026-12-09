@@ -70,5 +70,6 @@ export const config = {
     "/crm/wantget/v1/consulta/:path*",
     "/crm/wantget/v1/metas/:path*",
     "/crm/wantget/v1/prospeccion/:path*",
+    "/crm/wantget/v1/comunicacion/:path*",
   ],
 };

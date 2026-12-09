@@ -1,6 +1,7 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { igualesSeguro, verificacionDesactivada } from "@/lib/webhooks";
 
 /**
  * Webhook de WhatsApp entrante (Truora Engagement).
@@ -30,8 +31,8 @@ type MensajeEntrante = {
 };
 
 /**
- * Verifica y decodifica el JWS. Sin `TRUORA_WEBHOOK_SIGNING_KEY` configurada
- * solo se decodifica, para poder probar en local antes de tener el secreto.
+ * Verifica y decodifica el JWS. Sin `TRUORA_WEBHOOK_SIGNING_KEY` se rechaza,
+ * salvo que en local se pida explícitamente con WEBHOOKS_SIN_FIRMA=true.
  */
 function decodificarToken(token: string): PayloadWebhook | null {
   const partes = token.split(".");
@@ -44,15 +45,20 @@ function decodificarToken(token: string): PayloadWebhook | null {
     const esperada = createHmac("sha256", secreto)
       .update(`${cabecera}.${cuerpo}`)
       .digest("base64url");
-    const a = Buffer.from(esperada);
-    const b = Buffer.from(firma);
 
-    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    if (!igualesSeguro(esperada, firma)) return null;
+  } else if (!verificacionDesactivada()) {
+    console.error("[whatsapp entrante] falta TRUORA_WEBHOOK_SIGNING_KEY");
+    return null;
   }
 
-  return JSON.parse(
-    Buffer.from(cuerpo, "base64url").toString("utf8"),
-  ) as PayloadWebhook;
+  try {
+    return JSON.parse(
+      Buffer.from(cuerpo, "base64url").toString("utf8"),
+    ) as PayloadWebhook;
+  } catch {
+    return null;
+  }
 }
 
 /** Primer valor no vacío entre varias rutas posibles del evento. */
