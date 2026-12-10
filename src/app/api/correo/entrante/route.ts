@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { registrarAuditoria } from "@/lib/auditoria";
+import { igualesSeguro, verificacionDesactivada } from "@/lib/webhooks";
 
 function emailDe(campo: string): string | null {
   const conAngulos = campo.match(/<([^>]+)>/);
@@ -12,10 +13,16 @@ function messageIdDe(cabeceras: string): string | null {
   return cabeceras.match(/^Message-ID:\s*(.+)$/im)?.[1]?.trim().slice(0, 120) ?? null;
 }
 
+/**
+ * SendGrid Inbound Parse no permite cabeceras propias, así que el secreto va
+ * como ?token= en la URL configurada allá. Sin token configurado se rechaza
+ * (salvo WEBHOOKS_SIN_FIRMA=true en local).
+ */
 function autorizado(request: NextRequest): boolean {
   const esperado = process.env.SENDGRID_INBOUND_TOKEN;
-  if (!esperado) return true;
-  return request.nextUrl.searchParams.get("token") === esperado;
+  if (!esperado) return verificacionDesactivada();
+  const recibido = request.nextUrl.searchParams.get("token") ?? "";
+  return igualesSeguro(recibido, esperado);
 }
 
 export async function POST(request: NextRequest) {
